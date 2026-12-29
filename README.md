@@ -56,6 +56,56 @@ int main()
 
 No compilation is needed, as this is a header-only library. The installation consist in copying the sparsepp directory wherever it will be convenient to include in your project(s).
 
+### Using sparsepp from CMake
+
+Sparsepp provides a `sparsepp::sparsepp` target, which adds the include path. It does not require C++11, so it doesn't set any C++ standard: your project's standard is used.
+
+With `FetchContent`:
+
+```cmake
+include(FetchContent)
+FetchContent_Declare(
+    sparsepp
+    GIT_REPOSITORY https://github.com/greg7mdp/sparsepp.git
+    GIT_TAG        master # adjust tag/branch/commit as needed
+)
+FetchContent_MakeAvailable(sparsepp)
+
+target_link_libraries(my_target PRIVATE sparsepp::sparsepp)
+```
+
+Or with `add_subdirectory(sparsepp)` and the same `target_link_libraries`. When sparsepp is included this way, its tests and examples are not built.
+
+To install it (`cmake -B build && cmake --install build --prefix <dir>`), and then use it with:
+
+```cmake
+find_package(sparsepp CONFIG REQUIRED)
+target_link_libraries(my_target PRIVATE sparsepp::sparsepp)
+```
+
+### Building the tests and examples
+
+The repository has a `CMakePresets.json` (CMake 3.25+ and Ninja), with presets named `<compiler>-cxx<std>-<release|debug>`:
+
+- `gcc-*` and `clang-*`, for C++98, C++11 and C++20 (e.g. `gcc-cxx98-release`, `clang-cxx20-debug`)
+- `msvc-*`, for C++17 and C++20 (e.g. `msvc-cxx17-release`), to be run from a Visual Studio Developer Command Prompt
+
+List them with `cmake --list-presets`. To configure, build and run the tests in one step:
+
+```sh
+cmake --workflow --preset gcc-cxx20-release
+```
+
+The build goes into `build/<preset>`. The tests can also be run again with `ctest --preset gcc-cxx20-release`.
+
+With Nix, `nix-shell` (using the provided `shell.nix`) gives a shell with cmake, ninja, gcc and clang:
+
+```sh
+nix-shell --run "cmake --workflow --preset clang-cxx11-debug"
+```
+
+The tests, examples and benchmarks can be turned on or off with the `SPP_BUILD_TESTS`, `SPP_BUILD_EXAMPLES` and `SPP_BUILD_BENCHMARKS` options (all `ON` by default when sparsepp is the top-level project). The targets which need C++11 are skipped in C++98 builds.
+
 ## Warning - iterator and reference invalidation on erase/insert
 
 1. erasing elements is likely to invalidate iterators (for example when calling `erase()`)
