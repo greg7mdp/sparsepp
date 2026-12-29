@@ -1,7 +1,7 @@
 
 > I now recommend using the [parallel hashmap](https://github.com/greg7mdp/parallel-hashmap) instead of sparsepp, unless if you are stuck with a non C++11 compatible compiler, or if using a little bit more memory is not acceptable. I will personally switch to using the [parallel hashmap](https://github.com/greg7mdp/parallel-hashmap), which I believe offers a significantly better tradeoff (slightly higher memory usage, much faster).
 
-# Sparsepp: A fast, memory efficient hash map for C++ [![Build Status](https://travis-ci.org/greg7mdp/sparsepp.svg?branch=master)](https://travis-ci.org/greg7mdp/sparsepp)
+# Sparsepp: A fast, memory efficient hash map for C++
 
 
 Sparsepp is derived from Google's excellent [sparsehash](https://github.com/sparsehash/sparsehash) implementation. It aims to achieve the following objectives:

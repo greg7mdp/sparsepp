@@ -68,6 +68,8 @@
 #if !defined(spp_utils_h_guard_)
 #define spp_utils_h_guard_
 
+#include <cstring>
+
 #if defined(_MSC_VER)
     #if (_MSC_VER >= 1600 )                      // vs2010 (1900 is vs2015)
         #include <functional>
@@ -288,8 +290,9 @@ struct spp_hash<float> : public spp_unary_function<float, size_t>
     SPP_INLINE size_t operator()(float __v) const SPP_NOEXCEPT
     {
         // -0.0 and 0.0 should return same hash
-        uint32_t *as_int = reinterpret_cast<uint32_t *>(&__v);
-        return (__v == 0) ? static_cast<size_t>(0) : spp_mix_32(*as_int);
+        uint32_t as_int;
+        std::memcpy(&as_int, &__v, sizeof(as_int));
+        return (__v == 0) ? static_cast<size_t>(0) : spp_mix_32(as_int);
     }
 };
 
@@ -299,8 +302,9 @@ struct spp_hash<double> : public spp_unary_function<double, size_t>
     SPP_INLINE size_t operator()(double __v) const SPP_NOEXCEPT
     {
         // -0.0 and 0.0 should return same hash
-        uint64_t *as_int = reinterpret_cast<uint64_t *>(&__v);
-        return (__v == 0) ? static_cast<size_t>(0) : spp_mix_64(*as_int);
+        uint64_t as_int;
+        std::memcpy(&as_int, &__v, sizeof(as_int));
+        return (__v == 0) ? static_cast<size_t>(0) : spp_mix_64(as_int);
     }
 };
 
