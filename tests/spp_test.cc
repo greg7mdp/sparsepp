@@ -1604,7 +1604,72 @@ TEST(HashtableTest, NonCopyable)
 #endif
 
 
-TEST(HashtableTest, ModifyViaIterator) 
+// wraps an iterator, but only advertises std::input_iterator_tag
+template <class It>
+struct InputOnlyIterator
+{
+    typedef std::input_iterator_tag                             iterator_category;
+    typedef typename std::iterator_traits<It>::value_type       value_type;
+    typedef typename std::iterator_traits<It>::difference_type  difference_type;
+    typedef typename std::iterator_traits<It>::pointer          pointer;
+    typedef typename std::iterator_traits<It>::reference        reference;
+
+    explicit InputOnlyIterator(It it) : it_(it) {}
+    reference operator*() const { return *it_; }
+    InputOnlyIterator& operator++() { ++it_; return *this; }
+    bool operator==(const InputOnlyIterator& o) const { return it_ == o.it_; }
+    bool operator!=(const InputOnlyIterator& o) const { return it_ != o.it_; }
+
+    It it_;
+};
+
+// insert(first, last) must copy the values, and leave the source range alone
+TEST(HashtableTest, RangeInsertDoesNotModifySource)
+{
+    typedef sparse_hash_map<int, std::string>           Map;
+    typedef std::vector<std::pair<const int, std::string> > Src;
+    typedef InputOnlyIterator<Src::iterator>                InIt;
+
+    Src src;
+    for (int i = 0; i < 100; ++i)
+        src.push_back(std::make_pair(i, std::string(40, (char)('a' + i % 26))));
+
+    Map fwd;
+    fwd.insert(src.begin(), src.end());
+    Map in;
+    in.insert(InIt(src.begin()), InIt(src.end()));
+    Map ctor(src.begin(), src.end());
+    Map in_ctor(InIt(src.begin()), InIt(src.end()));
+
+    EXPECT_EQ(fwd.size(), src.size());
+    EXPECT_EQ(in.size(), src.size());
+    EXPECT_EQ(ctor.size(), src.size());
+    EXPECT_EQ(in_ctor.size(), src.size());
+    for (int i = 0; i < 100; ++i)
+    {
+        const std::string expected(40, (char)('a' + i % 26));
+        EXPECT_EQ(src[i].second, expected);
+        EXPECT_EQ(fwd[i], expected);
+        EXPECT_EQ(in[i], expected);
+        EXPECT_EQ(ctor[i], expected);
+        EXPECT_EQ(in_ctor[i], expected);
+    }
+
+    std::vector<std::string> keys;
+    for (int i = 0; i < 100; ++i)
+        keys.push_back(std::string(40, (char)('a' + i % 26)) + (char)('0' + i % 10));
+    sparse_hash_set<std::string> st(keys.begin(), keys.end());
+    st.insert(InputOnlyIterator<std::vector<std::string>::iterator>(keys.begin()),
+              InputOnlyIterator<std::vector<std::string>::iterator>(keys.end()));
+    EXPECT_EQ(st.size(), 100u);
+    for (size_t i = 0; i < keys.size(); ++i)
+    {
+        EXPECT_EQ(keys[i].size(), 41u);
+        EXPECT_EQ(st.count(keys[i]), 1u);
+    }
+}
+
+TEST(HashtableTest, ModifyViaIterator)
 {
     // This only works for hash-maps, since only they have non-const values.
     {
@@ -2921,7 +2986,7 @@ TEST(HashtableTest, CXX11)
 
 TEST(HashtableTest, AllocWithParam)
 {
-    typedef AllocWithParam<pair<const int, int>> AllocType;
+    typedef AllocWithParam<pair<const int, int> > AllocType;
     AllocType my_alloc(3);
     sparse_hash_map<int, int, Hasher, Hasher, AllocType> map(my_alloc);
 }

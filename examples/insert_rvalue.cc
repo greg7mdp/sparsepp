@@ -5,7 +5,7 @@
 using namespace std;
 
 template<typename T, typename... Args>
-std::unique_ptr<T> make_unique(Args&&... args)
+std::unique_ptr<T> mk_unique(Args&&... args)
 {
     return std::unique_ptr<T>(new T(std::forward<Args>(args)...));
 }
@@ -28,15 +28,15 @@ int main()
     {
         sprintf(buf, "%d", i); 
         sprintf(buf2, "val%d", i);
-        auto& value = c[make_unique<std::string>(buf)];
-        value = make_unique<std::string>(buf2);
+        auto& value = c[mk_unique<std::string>(buf)];
+        value = mk_unique<std::string>(buf2);
     }
 
     for (int i=10; i<20; ++i)
     {
         sprintf(buf, "%d", i); 
         sprintf(buf2, "val%d", i);
-        auto&& p = std::make_pair(make_unique<std::string>(buf), make_unique<std::string>(buf2));
+        auto&& p = std::make_pair(mk_unique<std::string>(buf), mk_unique<std::string>(buf2));
         c.insert(std::move(p));
     }
 
@@ -44,7 +44,7 @@ int main()
     {
         sprintf(buf, "%d", i); 
         sprintf(buf2, "val%d", i);
-        c.emplace(std::make_pair(make_unique<std::string>(buf), make_unique<std::string>(buf2)));
+        c.emplace(std::make_pair(mk_unique<std::string>(buf), mk_unique<std::string>(buf2)));
     }
 
     for (auto& p : c)

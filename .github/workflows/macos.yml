@@ -1,0 +1,28 @@
+name: macOS
+
+on:
+  push:
+  pull_request:
+    branches: [ master ]
+
+jobs:
+  build:
+    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        preset: [clang-cxx20-release]
+
+    env:
+      VERBOSE: 1
+      CTEST_PARALLEL_LEVEL: 0
+
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v4
+
+    - name: Install Ninja
+      run: command -v ninja || brew install ninja
+
+    - name: Configure, build and test
+      run: cmake --workflow --preset "${{ matrix.preset }}"

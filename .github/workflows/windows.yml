@@ -1,0 +1,29 @@
+name: Windows
+
+on:
+  push:
+  pull_request:
+    branches: [ master ]
+
+jobs:
+  build:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        preset: [msvc-cxx17-release]
+
+    env:
+      VERBOSE: 1
+      CTEST_PARALLEL_LEVEL: 0
+
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v4
+
+    # Puts cl.exe on PATH (needed by the Ninja generator)
+    - name: Set up MSVC environment
+      uses: ilammy/msvc-dev-cmd@v1
+
+    - name: Configure, build and test
+      run: cmake --workflow --preset ${{ matrix.preset }}

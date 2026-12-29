@@ -100,6 +100,17 @@ inline void throw_exception(const E& exception)
 #endif
 }
 
+// used to undo partial changes when constructing a value throws
+#if !defined(SPP_NO_EXCEPTIONS)
+    #define SPP_TRY       try
+    #define SPP_CATCH_ANY catch (...)
+    #define SPP_RETHROW   throw
+#else
+    #define SPP_TRY       if (true)
+    #define SPP_CATCH_ANY else if (false)
+    #define SPP_RETHROW   do {} while (false)
+#endif
+
 //  ----------------------------------------------------------------------
 //              M U T A B L E     P A I R      H A C K
 // turn std::pair<const K, V> into mutable std::pair<K, V>
@@ -1391,7 +1402,17 @@ private:
         for (uint32_t i = num_items; i > offset; --i)
             memcpy(static_cast<void *>(_group + i), _group + i-1, sizeof(*_group));
 
-        _init_val((mutable_pointer)(_group + offset), val);
+        SPP_TRY
+        {
+            _init_val((mutable_pointer)(_group + offset), val);
+        }
+        SPP_CATCH_ANY
+        {
+            // close the gap again, so the group holds the same items as before
+            for (uint32_t i = static_cast<uint32_t>(offset); i < num_items; ++i)
+                memcpy(static_cast<void *>(_group + i), _group + i + 1, sizeof(*_group));
+            SPP_RETHROW;
+        }
     }
 
     // Create space at _group[offset], assuming value_type is *not* relocatable, and the 
@@ -1416,16 +1437,39 @@ private:
         }
 
         // This is valid because 0 <= offset <= num_items
-        pointer p = _allocate_group(alloc, _sizing(num_items + 1));
-        if (offset)
-            std::uninitialized_copy(MK_MOVE_IT((mutable_pointer)_group),
-                                    MK_MOVE_IT((mutable_pointer)(_group + offset)),
-                                    (mutable_pointer)p);
-        if (num_items > offset)
-            std::uninitialized_copy(MK_MOVE_IT((mutable_pointer)(_group + offset)),
-                                    MK_MOVE_IT((mutable_pointer)(_group + num_items)),
-                                    (mutable_pointer)(p + offset + 1));
-        _init_val((mutable_pointer)(p + offset), val);
+        uint32_t new_alloc = _sizing(num_items + 1);
+        pointer  p         = _allocate_group(alloc, new_alloc);
+        bool     val_done  = false;
+        bool     head_done = false;
+
+        // Construct the new value first: if that throws, the existing items have not
+        // been moved yet, and the group is left as it was.
+        SPP_TRY
+        {
+            _init_val((mutable_pointer)(p + offset), val);
+            val_done = true;
+            if (offset)
+                std::uninitialized_copy(MK_MOVE_IT((mutable_pointer)_group),
+                                        MK_MOVE_IT((mutable_pointer)(_group + offset)),
+                                        (mutable_pointer)p);
+            head_done = true;
+            if (num_items > offset)
+                std::uninitialized_copy(MK_MOVE_IT((mutable_pointer)(_group + offset)),
+                                        MK_MOVE_IT((mutable_pointer)(_group + num_items)),
+                                        (mutable_pointer)(p + offset + 1));
+        }
+        SPP_CATCH_ANY
+        {
+            // uninitialized_copy already destroyed what it built before throwing
+            if (head_done)
+                for (size_type i = 0; i < offset; ++i)
+                    ((mutable_pointer)(p + i))->~mutable_value_type();
+            if (val_done)
+                ((mutable_pointer)(p + offset))->~mutable_value_type();
+            alloc.deallocate(p, (typename allocator_type::size_type)new_alloc);
+            _set_num_alloc(num_alloc); // _allocate_group() changed it
+            SPP_RETHROW;
+        }
         _free_group(alloc, num_alloc);
         _group = p;
     }
@@ -1451,10 +1495,13 @@ public:
     template <class Val>
     pointer set(allocator_type &alloc, size_type i, Val &val)
     {
-        _bme_clear(i); // in case this was an "erased" location
-
         size_type offset = pos_to_offset(i);
         _set(alloc, i, offset, val);            // may change _group pointer
+
+        // in case this was an "erased" location. Done only once the value is in
+        // place: if _set() throws, the slot must stay "erased" so that lookups
+        // keep probing past it.
+        _bme_clear(i);
         return (pointer)(_group + offset);
     }
 
@@ -3166,12 +3213,14 @@ private:
         {
             throw_exception(std::length_error("insert overflow"));
         }
+        reference ref(table.set(pos, obj));
         if (erased)
         {
+            // only once set() succeeded: if it throws, the slot is still "erased"
             assert(num_deleted);
             --num_deleted;
         }
-        return table.set(pos, obj);
+        return ref;
     }
 
     // If you know *this is big enough to hold obj, use this routine
@@ -3200,8 +3249,9 @@ private:
 
         _resize_delta(static_cast<size_type>(dist));
 
+        // insert a copy: a non-const *f must not be moved from, it belongs to the caller
         for (; dist > 0; --dist, ++f)
-            _insert_noresize(*f);
+            _insert_noresize(_as_const(*f));
     }
 
     // (2) Arbitrary iterator, can't tell how much to resize
@@ -3209,8 +3259,11 @@ private:
     void _insert(InputIterator f, InputIterator l, std::input_iterator_tag /*unused*/)
     {
         for (; f != l; ++f)
-            _insert(*f);
+            insert(_as_const(*f));
     }
+
+    template <class T>
+    static const T& _as_const(const T& t) { return t; }
 
 public:
 
