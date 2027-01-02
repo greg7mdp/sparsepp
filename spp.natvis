@@ -1,41 +1,185 @@
-<?xml version="1.0" encoding="utf-8"?>  
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Visual Studio / WinDbg Natvis visualizers for sparsepp (spp)
+  https://github.com/greg7mdp/sparsepp
 
-<AutoVisualizer xmlns="http://schemas.microsoft.com/vstudio/debugger/natvis/2010">  
-  <!-- VC 2015 -->
-  <Type Name="spp::sparse_hash_set&lt;*,*,*,*&gt;">  
-  <AlternativeType Name="spp::sparse_hash_map&lt;*,*,*,*,*&gt;" />  
-      <DisplayString>{{size = {rep.table._num_buckets}}}</DisplayString>  
-      <Expand>  
-        <CustomListItems MaxItemsPerView="1000" ExcludeView="Test">  
-          <Variable Name="grp" InitialValue="rep.table._first_group" />  
-          <Variable Name="last_grp" InitialValue="rep.table._last_group" />  
-          <Variable Name="item_ptr" InitialValue="rep.table._first_group-&gt;_group" />  
-          <Variable Name="cnt" InitialValue="-1" />  
-    
-          <Size>rep.table._num_buckets</Size>  
-          <Loop>  
-              <Break Condition="grp == last_grp" />  
-              <Exec>item_ptr = grp-&gt;_group</Exec>  
-              <Exec>cnt = grp-&gt;_num_buckets</Exec>  
-              <Loop>
-                <Break Condition="cnt == 0" />  
-                <Item>item_ptr,na</Item>  
-                <Exec>item_ptr++</Exec>  
-                <Exec>cnt--</Exec>  
-              </Loop>  
-              <Exec>++grp</Exec>  
-          </Loop>
-        </CustomListItems>  
-      </Expand>  
-  </Type>  
-    
-  <Type Name="spp::Two_d_iterator&lt;*,*,*,*&gt;">
-    <DisplayString Condition="row_current==0">end()</DisplayString>
-    <DisplayString Condition="row_current->_group == -1">end()</DisplayString>
-    <DisplayString>{*col_current}</DisplayString>
+  Supports (C++03 and later, SPP_GROUP_SIZE 32 or 64):
+    - spp::sparse_hash_set, spp::sparse_hash_map, spp::sparse_hashtable
+    - spp::sparsetable, spp::sparsegroup
+    - Iterators: spp::Two_d_iterator, spp::Two_d_destructive_iterator,
+                 spp::table_iterator, spp::const_table_iterator
+    - spp_sptr (intrusive smart pointer)
+-->
+<AutoVisualizer xmlns="http://schemas.microsoft.com/vstudio/debugger/natvis/2010">
+
+  <!-- =================================================================== -->
+  <!-- sparse_hash_set, sparse_hash_map                                    -->
+  <!-- =================================================================== -->
+  <Type Name="spp::sparse_hash_set&lt;*,*,*,*&gt;">
+    <AlternativeType Name="spp::sparse_hash_map&lt;*,*,*,*,*&gt;" />
+    <DisplayString>{rep}</DisplayString>
     <Expand>
-      <ExpandedItem Condition="row_current->_group != -1">*col_current</ExpandedItem>
+      <ExpandedItem>rep</ExpandedItem>
     </Expand>
   </Type>
 
-</AutoVisualizer>  
+  <!-- =================================================================== -->
+  <!-- sparse_hashtable                                                    -->
+  <!-- =================================================================== -->
+  <Type Name="spp::sparse_hashtable&lt;*,*,*,*,*,*,*&gt;">
+    <Intrinsic Name="group_sz" Expression="sizeof(table._first_group-&gt;_bitmap) * 8" />
+    <Intrinsic Name="is_valid" Expression="table._table_size &gt;= 4 &amp;&amp; (table._table_size &amp; (table._table_size - 1)) == 0 &amp;&amp; table._num_buckets &lt;= table._table_size &amp;&amp; num_deleted &lt;= table._table_size - table._num_buckets &amp;&amp; table._first_group != 0 &amp;&amp; table._last_group &gt; table._first_group &amp;&amp; ((size_t)table._first_group &amp; (sizeof(void*) - 1)) == 0 &amp;&amp; ((size_t)table._last_group &amp; (sizeof(void*) - 1)) == 0 &amp;&amp; (size_t)(table._last_group - table._first_group) == ((table._table_size - 1) / group_sz()) + 1" />
+    <DisplayString Condition="!is_valid()">&lt;uninitialized&gt;</DisplayString>
+    <DisplayString>{{ size={table._num_buckets} }}</DisplayString>
+    <Expand>
+      <Item Name="[bucket_count]" Condition="is_valid()" ExcludeView="simple">table._table_size</Item>
+      <Item Name="[load_factor]" Condition="is_valid()" ExcludeView="simple">(float)table._num_buckets / (float)table._table_size</Item>
+      <Item Name="[max_load_factor]" Condition="is_valid()" ExcludeView="simple">settings.enlarge_factor_</Item>
+      <Item Name="[deleted]" Condition="is_valid() &amp;&amp; num_deleted != 0" ExcludeView="simple">num_deleted</Item>
+      <CustomListItems MaxItemsPerView="5000" ExcludeView="Test" Condition="is_valid() &amp;&amp; table._num_buckets != 0">
+        <Variable Name="grp" InitialValue="table._first_group" />
+        <Variable Name="last_grp" InitialValue="table._last_group" />
+        <Variable Name="item_ptr" InitialValue="table._first_group-&gt;_group" />
+        <Variable Name="bm" InitialValue="(unsigned __int64)0" />
+        <Size>table._num_buckets</Size>
+        <Loop>
+          <Break Condition="grp == last_grp" />
+          <Exec>bm = grp-&gt;_bitmap</Exec>
+          <If Condition="bm != 0 &amp;&amp; grp-&gt;_group != 0">
+            <Exec>item_ptr = grp-&gt;_group</Exec>
+            <Loop>
+              <Break Condition="bm == 0" />
+              <Item>*item_ptr</Item>
+              <Exec>++item_ptr</Exec>
+              <Exec>bm &amp;= bm - 1</Exec>
+            </Loop>
+          </If>
+          <Exec>++grp</Exec>
+        </Loop>
+      </CustomListItems>
+    </Expand>
+  </Type>
+
+  <!-- =================================================================== -->
+  <!-- sparsetable                                                         -->
+  <!-- =================================================================== -->
+  <Type Name="spp::sparsetable&lt;*,*&gt;">
+    <Intrinsic Name="group_sz" Expression="sizeof(_first_group-&gt;_bitmap) * 8" />
+    <Intrinsic Name="is_valid" Expression="(_first_group == 0 &amp;&amp; _last_group == 0 &amp;&amp; _table_size == 0 &amp;&amp; _num_buckets == 0) || (_table_size &gt; 0 &amp;&amp; _num_buckets &lt;= _table_size &amp;&amp; _first_group != 0 &amp;&amp; _last_group &gt; _first_group &amp;&amp; ((size_t)_first_group &amp; (sizeof(void*) - 1)) == 0 &amp;&amp; ((size_t)_last_group &amp; (sizeof(void*) - 1)) == 0 &amp;&amp; (size_t)(_last_group - _first_group) == ((_table_size - 1) / group_sz()) + 1)" />
+    <DisplayString Condition="!is_valid()">&lt;uninitialized&gt;</DisplayString>
+    <DisplayString>{{ size={_table_size}, nonempty={_num_buckets} }}</DisplayString>
+    <Expand>
+      <Item Name="[size]" Condition="is_valid()" ExcludeView="simple">_table_size</Item>
+      <Item Name="[nonempty]" Condition="is_valid()" ExcludeView="simple">_num_buckets</Item>
+      <CustomListItems MaxItemsPerView="5000" ExcludeView="Test" Condition="is_valid() &amp;&amp; _num_buckets != 0">
+        <Variable Name="grp" InitialValue="_first_group" />
+        <Variable Name="last_grp" InitialValue="_last_group" />
+        <Variable Name="item_ptr" InitialValue="_first_group-&gt;_group" />
+        <Variable Name="bm" InitialValue="(unsigned __int64)0" />
+        <Variable Name="base" InitialValue="(size_t)0" />
+        <Variable Name="bit" InitialValue="(size_t)0" />
+        <Size>_num_buckets</Size>
+        <Loop>
+          <Break Condition="grp == last_grp" />
+          <Exec>bm = grp-&gt;_bitmap</Exec>
+          <If Condition="bm != 0 &amp;&amp; grp-&gt;_group != 0">
+            <Exec>item_ptr = grp-&gt;_group</Exec>
+            <Exec>bit = 0</Exec>
+            <Loop>
+              <Break Condition="bm == 0" />
+              <If Condition="(bm &amp; 1) != 0">
+                <Item Name="[{base + bit}]">*item_ptr</Item>
+                <Exec>++item_ptr</Exec>
+              </If>
+              <Exec>bm &gt;&gt;= 1</Exec>
+              <Exec>++bit</Exec>
+            </Loop>
+          </If>
+          <Exec>base += group_sz()</Exec>
+          <Exec>++grp</Exec>
+        </Loop>
+      </CustomListItems>
+    </Expand>
+  </Type>
+
+  <!-- =================================================================== -->
+  <!-- sparsegroup                                                         -->
+  <!-- =================================================================== -->
+  <Type Name="spp::sparsegroup&lt;*,*&gt;">
+    <Intrinsic Name="pop1" Expression="x - ((x &gt;&gt; 1) &amp; 0x5555555555555555ULL)"><Parameter Name="x" Type="unsigned __int64" /></Intrinsic>
+    <Intrinsic Name="pop2" Expression="(x &amp; 0x3333333333333333ULL) + ((x &gt;&gt; 2) &amp; 0x3333333333333333ULL)"><Parameter Name="x" Type="unsigned __int64" /></Intrinsic>
+    <Intrinsic Name="popcnt" Expression="(((x + (x &gt;&gt; 4)) &amp; 0x0f0f0f0f0f0f0f0fULL) * 0x0101010101010101ULL) &gt;&gt; 56"><Parameter Name="x" Type="unsigned __int64" /></Intrinsic>
+    <Intrinsic Name="count" Expression="popcnt(pop2(pop1((unsigned __int64)_bitmap)))" />
+    <Intrinsic Name="is_sentinel" Expression="(size_t)_group == ~(size_t)0" />
+    <Intrinsic Name="is_valid" Expression="is_sentinel() || ((_bitmap &amp; _bm_erased) == 0 &amp;&amp; ((_bitmap == 0 &amp;&amp; _group == 0) || (_bitmap != 0 &amp;&amp; _group != 0)))" />
+    <DisplayString Condition="!is_valid()">&lt;uninitialized&gt;</DisplayString>
+    <DisplayString Condition="is_sentinel()">&lt;end sentinel&gt;</DisplayString>
+    <DisplayString>{{ size={count()} }}</DisplayString>
+    <Expand>
+      <Item Name="[bitmap]" Condition="is_valid() &amp;&amp; !is_sentinel()" ExcludeView="simple">_bitmap,x</Item>
+      <Item Name="[erased]" Condition="is_valid() &amp;&amp; !is_sentinel() &amp;&amp; _bm_erased != 0" ExcludeView="simple">_bm_erased,x</Item>
+      <ArrayItems Condition="is_valid() &amp;&amp; !is_sentinel() &amp;&amp; _group != 0 &amp;&amp; count() != 0">
+        <Size>count()</Size>
+        <ValuePointer>_group</ValuePointer>
+      </ArrayItems>
+    </Expand>
+  </Type>
+
+  <!-- =================================================================== -->
+  <!-- Two_d_iterator, Two_d_destructive_iterator                          -->
+  <!-- =================================================================== -->
+  <Type Name="spp::Two_d_iterator&lt;*,*,*,*&gt;">
+    <AlternativeType Name="spp::Two_d_destructive_iterator&lt;*,*,*,*,*&gt;" />
+    <Intrinsic Name="is_aligned" Expression="((size_t)row_current &amp; (sizeof(void*) - 1)) == 0" />
+    <Intrinsic Name="is_sentinel" Expression="row_current != 0 &amp;&amp; is_aligned() &amp;&amp; (size_t)row_current-&gt;_group == ~(size_t)0" />
+    <Intrinsic Name="is_elem" Expression="row_current != 0 &amp;&amp; is_aligned() &amp;&amp; (size_t)row_current-&gt;_group != ~(size_t)0 &amp;&amp; row_current-&gt;_group != 0 &amp;&amp; col_current &gt;= row_current-&gt;_group &amp;&amp; col_current &lt; row_current-&gt;_group + (sizeof(row_current-&gt;_bitmap) * 8)" />
+    <DisplayString Condition="row_current == 0 &amp;&amp; col_current == 0">end() / unset</DisplayString>
+    <DisplayString Condition="!is_aligned() || (row_current == 0 &amp;&amp; col_current != 0)">&lt;uninitialized&gt;</DisplayString>
+    <DisplayString Condition="is_sentinel()">end()</DisplayString>
+    <DisplayString Condition="!is_elem()">&lt;invalidated&gt;</DisplayString>
+    <DisplayString>{*col_current}</DisplayString>
+    <Expand>
+      <ExpandedItem Condition="is_elem()">*col_current</ExpandedItem>
+    </Expand>
+  </Type>
+
+  <!-- =================================================================== -->
+  <!-- table_iterator, const_table_iterator                                -->
+  <!-- =================================================================== -->
+  <Type Name="spp::table_iterator&lt;*&gt;">
+    <AlternativeType Name="spp::const_table_iterator&lt;*&gt;" />
+    <Intrinsic Name="group_sz" Expression="sizeof(table-&gt;_first_group-&gt;_bitmap) * 8" />
+    <Intrinsic Name="pop1" Expression="x - ((x &gt;&gt; 1) &amp; 0x5555555555555555ULL)"><Parameter Name="x" Type="unsigned __int64" /></Intrinsic>
+    <Intrinsic Name="pop2" Expression="(x &amp; 0x3333333333333333ULL) + ((x &gt;&gt; 2) &amp; 0x3333333333333333ULL)"><Parameter Name="x" Type="unsigned __int64" /></Intrinsic>
+    <Intrinsic Name="popcnt" Expression="(((x + (x &gt;&gt; 4)) &amp; 0x0f0f0f0f0f0f0f0fULL) * 0x0101010101010101ULL) &gt;&gt; 56"><Parameter Name="x" Type="unsigned __int64" /></Intrinsic>
+    <Intrinsic Name="is_valid" Expression="table != 0 &amp;&amp; ((size_t)table &amp; (sizeof(void*) - 1)) == 0 &amp;&amp; ((table-&gt;_table_size == 0 &amp;&amp; pos == 0) || (table-&gt;_table_size &gt; 0 &amp;&amp; table-&gt;_first_group != 0 &amp;&amp; ((size_t)table-&gt;_first_group &amp; (sizeof(void*) - 1)) == 0 &amp;&amp; pos &lt;= table-&gt;_table_size))" />
+    <Intrinsic Name="grp" Expression="table-&gt;_first_group + (pos / group_sz())" />
+    <Intrinsic Name="bit" Expression="pos % group_sz()" />
+    <Intrinsic Name="is_occupied" Expression="is_valid() &amp;&amp; pos &lt; table-&gt;_table_size &amp;&amp; grp()-&gt;_group != 0 &amp;&amp; (grp()-&gt;_bitmap &amp; (1ULL &lt;&lt; bit())) != 0" />
+    <Intrinsic Name="offset" Expression="popcnt(pop2(pop1((unsigned __int64)grp()-&gt;_bitmap &amp; ((1ULL &lt;&lt; bit()) - 1))))" />
+    <DisplayString Condition="table == 0 &amp;&amp; pos == 0">end() / unset</DisplayString>
+    <DisplayString Condition="!is_valid()">&lt;uninitialized&gt;</DisplayString>
+    <DisplayString Condition="pos == table-&gt;_table_size">end()</DisplayString>
+    <DisplayString Condition="!is_occupied()">[{pos}] = &lt;empty&gt;</DisplayString>
+    <DisplayString>[{pos}] = {grp()-&gt;_group[offset()]}</DisplayString>
+    <Expand>
+      <Item Name="[pos]" Condition="is_valid() &amp;&amp; pos &lt; table-&gt;_table_size" ExcludeView="simple">pos</Item>
+      <ExpandedItem Condition="is_occupied()">grp()-&gt;_group[offset()]</ExpandedItem>
+    </Expand>
+  </Type>
+
+  <!-- =================================================================== -->
+  <!-- spp_sptr (intrusive smart pointer)                                  -->
+  <!-- =================================================================== -->
+  <Type Name="spp_sptr&lt;*&gt;">
+    <Intrinsic Name="is_valid" Expression="_p != 0 &amp;&amp; ((size_t)_p &amp; (sizeof(void*) - 1)) == 0" />
+    <DisplayString Condition="_p == 0">empty</DisplayString>
+    <DisplayString Condition="!is_valid()">&lt;uninitialized&gt;</DisplayString>
+    <DisplayString>{*_p}</DisplayString>
+    <Expand>
+      <Item Name="[ptr]" Condition="is_valid()" ExcludeView="simple">_p</Item>
+      <ExpandedItem Condition="is_valid()">*_p</ExpandedItem>
+    </Expand>
+  </Type>
+
+</AutoVisualizer>
